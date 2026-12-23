@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Learn Player — Standalone</title>
+  <script src="https://cdn.jsdelivr.net/npm/shaka-player@5.3.6/dist/shaka-player.compiled.min.js"></script>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; padding: 24px 16px; background: #14181d; color: #eceae4; font-family: system-ui, -apple-system, sans-serif; }
+    .wrap { max-width: 960px; margin: 0 auto; }
+    form { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    input { flex: 1 1 240px; padding: 10px 12px; border: 1px solid #353c45; border-radius: 6px; background: #1b2128; color: inherit; font: inherit; }
+    button { padding: 10px 16px; border: 0; border-radius: 6px; background: #dfb04b; color: #1d1912; font: inherit; font-weight: 600; cursor: pointer; }
+    .status { margin: 0 0 12px; color: #a7abb1; font-size: 14px; }
+    .status.error { color: #f07b6b; }
+    video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #07090b; border: 1px solid #353c45; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <form id="vdc-form">
+      <input id="vdc-input" type="text" placeholder="Enter VDC ID or API URL" aria-label="VDC ID" />
+      <button type="submit">Load video</button>
+    </form>
+    <p id="status" class="status" role="status">Preparing video...</p>
+    <video id="video" controls playsinline crossorigin="anonymous"></video>
+  </main>
+  <script>
+    const API_BASE = "https://api.learn-topper.workers.dev/api/video/nt";
+    const LICENSE_ENDPOINT = "https://license.videocrypt.com/validateLicense";
+    const ROBUSTNESS = "SW_SECURE_CRYPTO";
+    const DEFAULT_ID = "4667373_0_9430227035447585";
+    const video = document.getElementById("video");
+    const statusEl = document.getElementById("status");
+    const inputEl = document.getElementById("vdc-input");
+    const formEl = document.getElementById("vdc-form");
+    let player = null;
+
+    function setStatus(text, isError) {
+      statusEl.textContent = text;
+      statusEl.className = isError ? "status error" : "status";
+    }
+
+    function parseVdcId(raw) {
+      const trimmed = (raw || "").trim();
+      if (!trimmed) return null;
+      let id = trimmed;
+      if (/^https?:\/\//i.test(trimmed)) {
+        try { id = (new URL(trimmed).searchParams.get("vdcId") || "").trim(); } catch { return null; }
+      }
+      return /^[A-Za-z0-9._-]{1,200}$/.test(id) ? id : null;
+    }
+
+    async function loadVdc(vdcId) {
+      if (location.protocol === "file:") {
+        setStatus("Open this HTML file over HTTPS or http://localhost. Browsers block Widevine DRM on file:// pages.", true);
+        return;
+      }
+      setStatus("Loading source...", false);
+      try {
+        const apiUrl = new URL(API_BASE);
+        apiUrl.searchParams.set("vdcId", vdcId);
+        const res = await fetch(apiUrl.toString(), { headers: { Accept: "application/json" } });
+        if (!res.ok) throw new Error("Could not reach the video API.");
+        const data = await res.json();
+        const manifestUrl = (data && (data.url || data.directUrl) || "").trim();
+        const token = (data && data.token || "").trim();
+        if (!manifestUrl || !token) throw new Error("API did not return a manifest URL and license token.");
+
+        shaka.polyfill.installAll();
+        if (!shaka.Player.isBrowserSupported()) throw new Error("Widevine playback is not supported in this browser.");
+        if (player) await player.destroy();
+        player = new shaka.Player();
+        await player.attach(video);
+
+        const licenseUrl = new URL(LICENSE_ENDPOINT);
+        licenseUrl.searchParams.set("pallyconCustomdataV2", token);
+        player.configure({
+          drm: {
+            servers: { "com.widevine.alpha": licenseUrl.toString() },
+            advanced: { "com.widevine.alpha": { videoRobustness: [ROBUSTNESS], audioRobustness: [ROBUSTNESS] } },
+          },
+        });
+        await player.load(manifestUrl);
+        setStatus("Ready to play (" + vdcId + ")", false);
+      } catch (err) {
+        setStatus(err instanceof Error ? err.message : "Unable to load protected stream.", true);
+      }
+    }
+
+    formEl.addEventListener("submit", function (event) {
+      event.preventDefault();
+      const id = parseVdcId(inputEl.value);
+      if (!id) { setStatus("Enter a valid VDC ID or video API URL.", true); return; }
+      inputEl.value = id;
+      loadVdc(id);
+    });
+
+    const initialId = parseVdcId(new URLSearchParams(location.search).get("vdcId")) || DEFAULT_ID;
+    inputEl.value = initialId;
+    loadVdc(initialId);
+  </script>
+</body>
+</html>
