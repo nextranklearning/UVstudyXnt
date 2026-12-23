@@ -1,0 +1,23 @@
+{
+  "name": "uvstudyx",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Stream courses, subjects, topics, and video lectures with UVstudyX.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "lint": "tsc --noEmit",
+    "start": "vite preview --port 3000 --host 0.0.0.0",
+    "preview": "vite preview",
+    "cf:build": "vite build",
+    "cf:deploy": "npm run build && npx wrangler pages deploy dist"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "typescript": "^5.6.2",
+    "vite": "^5.4.6"
+  }
+}
